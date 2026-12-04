@@ -41,8 +41,8 @@ export async function GET(req: Request) {
     const phone = typeof c.phone === "string" ? c.phone : undefined;
     const email = typeof c.email === "string" ? c.email : undefined;
 
-    if (!email) {
-      throw new RequestError(404, "Contact has no email");
+    if (!email && !phone) {
+      throw new RequestError(404, "Contact has no email or phone");
     }
 
     return Response.json({ firstName, lastName, phone, email }, { headers: { "Cache-Control": "no-store" } });

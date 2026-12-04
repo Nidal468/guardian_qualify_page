@@ -11,7 +11,7 @@ interface ContactData {
   firstName: string;
   lastName: string;
   phone?: string;
-  email: string;
+  email?: string;
 }
 
 export default function InvitePage() {

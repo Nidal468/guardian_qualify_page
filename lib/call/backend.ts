@@ -137,8 +137,18 @@ async function tts(
   throw lastError ?? new Error("Voice generation failed after retries");
 }
 
+function stripSpeechMarkdown(text: string): string {
+  return text
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/^#+\s+/gm, "")
+    .replace(/^[\s]*[-*+]\s+/gm, "");
+}
+
 export async function speakText(text: string, signal: AbortSignal, callbacks: ReplyCallbacks, conversationId?: string) {
-  const chunks = splitSpeech(text);
+  const chunks = splitSpeech(stripSpeechMarkdown(text));
   for (let index = 0; index < chunks.length; index++) {
     signal.throwIfAborted();
     const audio = await tts(chunks[index], signal, conversationId);
