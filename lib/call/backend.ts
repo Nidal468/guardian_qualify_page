@@ -333,6 +333,75 @@ export async function streamReply(
   throw lastError ?? new Error("AI stream failed after retries");
 }
 
+export async function triggerPostCall(
+  conversationId: string,
+  options?: {
+    ghlContactId?: string;
+    userDetails?: UserDetails;
+  },
+): Promise<{ triggered: boolean; action?: string; appointmentId?: string }> {
+  try {
+    const config = backendConfig();
+    const fullName = [options?.userDetails?.firstName, options?.userDetails?.lastName]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const response = await fetch(
+      `${config.base}/api/conversations/${encodeURIComponent(conversationId)}/end`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(config.serviceToken ? { Authorization: `Bearer ${config.serviceToken}` } : {}),
+        },
+        body: JSON.stringify({
+          ...(options?.ghlContactId ? { ghlContactId: options.ghlContactId } : {}),
+          ...(options?.userDetails
+            ? {
+                userDetails: {
+                  id: options.ghlContactId || "",
+                  name: fullName,
+                  email: options.userDetails.email || "",
+                  phone: options.userDetails.phone || "",
+                  role: "customer",
+                },
+              }
+            : {}),
+        }),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
+      },
+    );
+    if (!response.ok) {
+      console.error("[Call] Post-call endpoint returned non-OK", {
+        conversationId,
+        status: response.status,
+      });
+      return { triggered: false };
+    }
+    const data = (await response.json().catch(() => null)) as {
+      action?: string;
+      bookedAppointment?: { appointmentId?: string };
+    } | null;
+    console.log("[Call] Post-call fulfillment completed", {
+      conversationId,
+      action: data?.action ?? null,
+      appointmentId: data?.bookedAppointment?.appointmentId ?? null,
+    });
+    return {
+      triggered: true,
+      action: data?.action,
+      appointmentId: data?.bookedAppointment?.appointmentId,
+    };
+  } catch (error) {
+    console.error("[Call] Failed to trigger post-call agent", {
+      conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { triggered: false };
+  }
+}
+
 let webhookDisabledLogged = false;
 
 export async function notifyConversation(

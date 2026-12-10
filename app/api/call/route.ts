@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { backendConfig, notifyConversation, speakText, streamReply, synthesizeGuestContactId } from "@/lib/call/backend";
+import { backendConfig, notifyConversation, speakText, streamReply, synthesizeGuestContactId, triggerPostCall } from "@/lib/call/backend";
 import { encodeSSE, parseCallInput, parseSessionId, readJson, RequestError, type CallInput } from "@/lib/call/protocol";
 import {
   acquireSession, CallMessage, CallSession, claimMessage, endSession, ensureCallStore,
@@ -174,7 +174,13 @@ export async function POST(req: Request) {
             idleMs: Date.now() - updated.lastActivityAt.getTime(),
             thresholdMs: IDLE_MS,
           });
-          await endSession(currentSession.sessionId);
+          const ended = await endSession(currentSession.sessionId);
+          if (ended?.conversationId) {
+            void triggerPostCall(ended.conversationId, {
+              ghlContactId: ended.contactId,
+              userDetails: ended.userDetails,
+            });
+          }
           finish("ended", { reason: "idle-timeout" });
           return;
         }
@@ -455,7 +461,13 @@ export async function DELETE(req: Request) {
     );
     await ensureCallStore();
     console.log(`[Call] DELETE session (user hangup)`, { sessionId, requestId });
-    await endSession(sessionId);
+    const ended = await endSession(sessionId);
+    if (ended?.conversationId) {
+      await triggerPostCall(ended.conversationId, {
+        ghlContactId: ended.contactId,
+        userDetails: ended.userDetails,
+      });
+    }
     return Response.json({ success: true }, { headers: { "X-Call-Request-Id": requestId } });
   } catch (error) {
     console.error(`[Call] DELETE error`, {

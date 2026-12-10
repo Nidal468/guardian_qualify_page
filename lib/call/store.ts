@@ -263,11 +263,16 @@ export function openCallChanges(sessionId: string) {
   ], { fullDocument: "updateLookup", maxAwaitTimeMS: 1_000 });
 }
 
-export async function endSession(sessionId: string) {
-  await CallSession.updateOne({ sessionId }, { $set: { status: "ended" } });
+export async function endSession(sessionId: string): Promise<SessionRecord | null> {
+  const ended = await CallSession.findOneAndUpdate(
+    { sessionId, status: "active" },
+    { $set: { status: "ended" } },
+    { returnDocument: "before" },
+  ).lean();
   await CallMessage.updateMany({ sessionId, status: "pending" }, {
     $set: { status: "failed", failureCode: "call-ended" },
   });
+  return ended;
 }
 
 export async function releaseSession(sessionId: string, owner: string) {
