@@ -7,6 +7,7 @@ import confetti from "canvas-confetti";
 import { STEPS, TOTAL_STEPS } from "@/lib/quiz-data";
 import type { StepData } from "@/lib/quiz-data";
 import { useHasPhysicalKeyboard } from "@/lib/use-keyboard-nav";
+import { trackQuizStepCompletion } from "@/lib/meta-pixel";
 import { getMetaTrackingData } from "@/lib/tracking";
 import type { FormFields } from "@/lib/use-quiz-state";
 import type { LeadDelivery } from "@/app/api/leads/route";
@@ -200,6 +201,12 @@ export default function LeadForm({ currentStep, idx, answers, formFields, update
     // Save to shared state
     updateFormFields(local);
 
+    // Track distinct intermediate form step completion (postcode, name, email)
+    trackQuizStepCompletion(idx, TOTAL_STEPS, {
+      key: currentStep.key,
+      title: currentStep.title,
+    });
+
     // Postcode checking flow: show loading, then success with confetti, then proceed
     if (currentStep.key === "form_postcode") {
       setPostcodeCheckState("loading");
@@ -214,7 +221,7 @@ export default function LeadForm({ currentStep, idx, answers, formFields, update
     }
 
     onGoNext();
-  }, [validateCurrentFields, local, updateFormFields, onGoNext, answers, currentStep.key]);
+  }, [validateCurrentFields, local, updateFormFields, onGoNext, answers, currentStep.key, currentStep.title, idx]);
 
   const handleContinueClick = useCallback(() => {
     if (continueLocked) return;
@@ -287,6 +294,10 @@ export default function LeadForm({ currentStep, idx, answers, formFields, update
           if (data.delivery === "pending") {
             console.warn("Lead saved; CRM delivery is pending a background retry.", { duplicate: data.duplicate });
           }
+          trackQuizStepCompletion(idx, TOTAL_STEPS, {
+            key: currentStep.key,
+            title: currentStep.title,
+          });
           onSubmitted(lead);
         }
       } catch {
@@ -296,7 +307,7 @@ export default function LeadForm({ currentStep, idx, answers, formFields, update
         setSubmitting(false);
       }
     },
-    [answers, formFields, local, onSubmitted, submitting, validateCurrentFields],
+    [answers, currentStep.key, currentStep.title, formFields, idx, local, onSubmitted, submitting, validateCurrentFields],
   );
 
   const handleInputKeyDown = useCallback(
@@ -555,7 +566,8 @@ export default function LeadForm({ currentStep, idx, answers, formFields, update
           {/* Action button */}
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
             <motion.button
-              type="submit"
+              type={isLastStep ? "submit" : "button"}
+              onClick={isLastStep ? undefined : handleContinueClick}
               disabled={submitting}
               whileHover={submitting ? {} : { scale: 1.01 }}
               whileTap={submitting ? {} : { scale: 0.98 }}

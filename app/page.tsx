@@ -4,38 +4,68 @@ import QuizHeader from "@/components/quiz/header";
 import QuizHeading from "@/components/quiz/heading";
 import QuizCard from "@/components/quiz/card";
 import QuizQuestion from "@/components/quiz/question";
-import LeadForm from "@/components/quiz/lead-form";
+import LeadForm, { type LeadFormData } from "@/components/quiz/lead-form";
 import ThankYou from "@/components/quiz/thank-you";
 import CallScreen from "@/components/quiz/call-screen";
 import PeaceOfMind from "@/components/quiz/peace-of-mind";
 import { STEPS, TOTAL_STEPS } from "@/lib/quiz-data";
 import { useQuizState } from "@/lib/use-quiz-state";
-import { trackMetaEvent } from "@/lib/meta-pixel";
+import {
+  saveThankYouLeadState,
+  trackMetaEvent,
+  trackQuizStepCompletion,
+} from "@/lib/meta-pixel";
 import { captureUrlParams } from "@/lib/tracking";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 
 // Option-based steps have their key in `answers`; form steps validate their own fields (null).
 const STEP_KEYS: (string | null)[] = STEPS.map((s) => (s.isInput ? null : s.key));
 
 export default function Home() {
+  const router = useRouter();
   const quiz = useQuizState(TOTAL_STEPS, STEP_KEYS);
   const currentStep = STEPS[quiz.idx];
   const submitted = quiz.submitted;
+  const viewedStepsRef = useRef<Set<string>>(new Set());
 
   // Capture URL tracking params (fbclid, UTM) into sessionStorage on first mount
   useEffect(() => {
     captureUrlParams();
   }, []);
 
-  // Fire ViewContent on each step change (including initial mount)
+  // Fire ViewContent once per unique step reached (back-navigation won't double-count)
   useEffect(() => {
-    if (submitted) return; // don't fire for thank-you/call screens
+    if (submitted) return;
+    if (viewedStepsRef.current.has(currentStep.key)) return;
+    viewedStepsRef.current.add(currentStep.key);
     trackMetaEvent("ViewContent", {
       content_id: currentStep.key,
       content_name: currentStep.title,
       content_type: "quiz",
+      step_number: quiz.idx + 1,
+      progress_pct: currentStep.pct,
     });
-  }, [quiz.idx, submitted, currentStep.key, currentStep.title]);
+  }, [quiz.idx, submitted, currentStep.key, currentStep.title, currentStep.pct]);
+
+  const handleSelectOption = useCallback(
+    (key: string, value: string) => {
+      trackQuizStepCompletion(quiz.idx, TOTAL_STEPS, {
+        key: currentStep.key,
+        title: currentStep.title,
+      });
+      quiz.selectOption(key, value);
+    },
+    [quiz, currentStep.key, currentStep.title],
+  );
+
+  const handleLeadSubmitted = useCallback(
+    (lead: LeadFormData) => {
+      saveThankYouLeadState(lead);
+      router.push("/thank-you");
+    },
+    [router],
+  );
 
   return (
     <div className="flex flex-col font-sans text-[#212529] space-y-4 sm:space-y-6 md:space-y-10 bg-[#fafafa] min-h-screen w-full">
@@ -72,14 +102,14 @@ export default function Home() {
                     updateFormFields={quiz.updateFormFields}
                     onGoPrev={quiz.goPrev}
                     onGoNext={quiz.goNext}
-                    onSubmitted={(lead) => quiz.completeLead(lead)}
+                    onSubmitted={handleLeadSubmitted}
                   />
                 ) : (
                   <QuizQuestion
                     currentStep={currentStep}
                     idx={quiz.idx}
                     answers={quiz.answers}
-                    onSelectOption={quiz.selectOption}
+                    onSelectOption={handleSelectOption}
                     onGoPrev={quiz.goPrev}
                   />
                 )}
